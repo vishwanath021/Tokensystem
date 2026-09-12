@@ -20,4 +20,5 @@ Phase 0 design only (remediated). Start at [../PHASE-0-REMEDIATION-VALIDATION.md
 | [testing-strategy.md](./testing-strategy.md) | Test layers and races |
 | [deployment-architecture.md](./deployment-architecture.md) | Compose and ops |
 | [implementation-roadmap.md](./implementation-roadmap.md) | Phases after approval |
+| [hardware-kiosk-investigation.md](./hardware-kiosk-investigation.md) | Inventory of kiosk/hardware mentions (no physical BOM) |
 | [adr/](./adr/) | Architecture decisions |
