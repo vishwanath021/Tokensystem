@@ -79,6 +79,7 @@ Start with the review, then the deep-dives:
 | [docs/testing-strategy.md](./docs/testing-strategy.md) | Unit through E2E, critical scenarios |
 | [docs/deployment-architecture.md](./docs/deployment-architecture.md) | Docker Compose, environments |
 | [docs/implementation-roadmap.md](./docs/implementation-roadmap.md) | Phase 1+ sequence after approval |
+| [docs/hardware-kiosk-investigation.md](./docs/hardware-kiosk-investigation.md) | What the repo says (and does not say) about kiosk hardware |
 | [docs/adr/](./docs/adr/) | Architecture Decision Records |
 
 ## Intended stack (not installed)
