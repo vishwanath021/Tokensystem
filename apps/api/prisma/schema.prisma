@@ -60,6 +60,11 @@ model Organization {
   kitchenProvisionings KitchenProvisioning[]
   kitchenProvisioningFailures KitchenProvisioningFailure[]
   deviceWsTickets DeviceWsTicket[]
+  printers         Printer[]
+  printerRoutes    PrinterRoute[]
+  printJobs        PrintJob[]
+  orderContacts    OrderContact[]
+  notificationJobs NotificationJob[]
 
   @@map("organizations")
 }
@@ -135,6 +140,11 @@ model Location {
   kitchenProvisionings KitchenProvisioning[]
   kitchenProvisioningFailures KitchenProvisioningFailure[]
   deviceWsTickets DeviceWsTicket[]
+  printers         Printer[]
+  printerRoutes    PrinterRoute[]
+  printJobs        PrintJob[]
+  orderContacts    OrderContact[]
+  notificationJobs NotificationJob[]
 
   @@unique([restaurantId, slug])
   @@unique([id, organizationId, restaurantId])
@@ -172,8 +182,11 @@ model ProviderAccount {
   locationId         String?  @map("location_id") @db.Uuid
   provider           String
   externalMerchantId String   @map("external_merchant_id")
-  secretRef          String   @map("secret_ref")
-  status             String   @default("ACTIVE")
+  secretRef            String   @map("secret_ref")
+  environment          String   @default("TEST")
+  publicCredentialRef  String?  @map("public_credential_ref")
+  webhookSecretRef     String?  @map("webhook_secret_ref")
+  status               String   @default("ACTIVE")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -264,7 +277,10 @@ model Device {
   pairingCodes DevicePairingCode[]
   replays      DeviceRequestReplay[]
   wsTickets    DeviceWsTicket[]
+  claimedPrintJobs PrintJob[]
 
+  @@unique([id, organizationId])
+  @@unique([id, locationId, organizationId])
   @@index([locationId, type])
   @@index([organizationId])
   @@map("devices")
@@ -699,6 +715,9 @@ model Order {
   kitchenTasks KitchenTask[]
   kitchenProvisioning KitchenProvisioning?
   kitchenProvisioningFailure KitchenProvisioningFailure?
+  contact          OrderContact?
+  printJobs        PrintJob[]
+  notificationJobs NotificationJob[]
 
   @@unique([locationId, orderNumber])
   @@unique([id, organizationId])
@@ -855,6 +874,10 @@ model Payment {
   correlationId      String?   @map("correlation_id")
   failureCode        String?   @map("failure_code")
   failureMessage     String?   @map("failure_message")
+  providerCreateStatus     String    @default("NOT_STARTED") @map("provider_create_status")
+  providerCreateStartedAt  DateTime? @map("provider_create_started_at") @db.Timestamptz(6)
+  providerCreateLastError  String?   @map("provider_create_last_error")
+  providerCreateRetryAfter DateTime? @map("provider_create_retry_after") @db.Timestamptz(6)
   capturedAmountPaise BigInt?  @map("captured_amount_paise")
   actionPayload      Json?     @map("action_payload")
   expiresAt          DateTime? @map("expires_at") @db.Timestamptz(6)
@@ -1003,6 +1026,7 @@ model KitchenStation {
   location     Location     @relation(fields: [locationId], references: [id])
   routes       KitchenRoutingRule[]
   tasks        KitchenTask[]
+  printerRoutes PrinterRoute[]
 
   @@unique([locationId, code])
   @@unique([id, organizationId])
@@ -1058,9 +1082,11 @@ model KitchenTask {
   location     Location      @relation(fields: [locationId], references: [id])
   order        Order         @relation(fields: [orderId], references: [id])
   station      KitchenStation @relation(fields: [stationId], references: [id])
+  printJobs    PrintJob[]
 
   @@unique([orderId, stationId])
   @@unique([id, organizationId])
+  @@unique([id, locationId, organizationId])
   @@index([locationId, stationId, status])
   @@index([organizationId])
   @@map("kitchen_tasks")
@@ -1131,6 +1157,153 @@ model DeviceWsTicket {
   @@index([organizationId])
   @@index([expiresAt])
   @@map("device_ws_tickets")
+}
+
+model Printer {
+  id               String   @id @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  restaurantId     String   @map("restaurant_id") @db.Uuid
+  locationId       String   @map("location_id") @db.Uuid
+  name             String
+  code             String
+  printerType      String   @map("printer_type")
+  connectionType   String   @map("connection_type")
+  connectionConfig Json     @default("{}") @map("connection_config")
+  paperWidth       Int      @map("paper_width")
+  isActive         Boolean  @default(true) @map("is_active")
+  capabilities     Json
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  routes       PrinterRoute[]
+  printJobs    PrintJob[]
+
+  @@unique([locationId, code])
+  @@unique([id, organizationId])
+  @@unique([id, locationId, organizationId])
+  @@index([organizationId])
+  @@map("printers")
+}
+
+model PrinterRoute {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  restaurantId   String   @map("restaurant_id") @db.Uuid
+  locationId     String   @map("location_id") @db.Uuid
+  documentType   String   @map("document_type")
+  stationId      String?  @map("station_id") @db.Uuid
+  printerId      String   @map("printer_id") @db.Uuid
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization   @relation(fields: [organizationId], references: [id])
+  location     Location       @relation(fields: [locationId], references: [id])
+  printer      Printer        @relation(fields: [printerId], references: [id])
+  station      KitchenStation? @relation(fields: [stationId], references: [id])
+
+  @@unique([id, organizationId])
+  @@index([locationId, documentType])
+  @@index([organizationId])
+  @@map("printer_routes")
+}
+
+model PrintJob {
+  id                String    @id @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  restaurantId      String    @map("restaurant_id") @db.Uuid
+  locationId        String    @map("location_id") @db.Uuid
+  printerId         String    @map("printer_id") @db.Uuid
+  orderId           String    @map("order_id") @db.Uuid
+  kitchenTaskId     String?   @map("kitchen_task_id") @db.Uuid
+  documentType      String    @map("document_type")
+  generation        Int       @default(1)
+  status            String
+  payloadVersion    Int       @map("payload_version")
+  renderPayload     Json      @map("render_payload")
+  attemptCount      Int       @default(0) @map("attempt_count")
+  nextAttemptAt     DateTime  @map("next_attempt_at") @db.Timestamptz(6)
+  claimedAt         DateTime? @map("claimed_at") @db.Timestamptz(6)
+  claimedByDeviceId String?   @map("claimed_by_device_id") @db.Uuid
+  printedAt         DateTime? @map("printed_at") @db.Timestamptz(6)
+  lastErrorCode     String?   @map("last_error_code")
+  lastErrorMessage  String?   @map("last_error_message")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  location        Location     @relation(fields: [locationId], references: [id])
+  printer         Printer      @relation(fields: [printerId], references: [id])
+  order           Order        @relation(fields: [orderId], references: [id])
+  kitchenTask     KitchenTask? @relation(fields: [kitchenTaskId], references: [id])
+  claimedByDevice Device?      @relation(fields: [claimedByDeviceId], references: [id])
+
+  @@unique([id, organizationId])
+  @@index([locationId, status, nextAttemptAt])
+  @@index([organizationId])
+  @@index([orderId])
+  @@map("print_jobs")
+}
+
+model OrderContact {
+  id                     String   @id @db.Uuid
+  organizationId         String   @map("organization_id") @db.Uuid
+  restaurantId           String   @map("restaurant_id") @db.Uuid
+  locationId             String   @map("location_id") @db.Uuid
+  orderId                String   @unique @map("order_id") @db.Uuid
+  phoneE164              String?  @map("phone_e164")
+  name                   String?
+  receiptOptIn           Boolean  @default(false) @map("receipt_opt_in")
+  readyNotificationOptIn Boolean  @default(false) @map("ready_notification_opt_in")
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, organizationId])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("order_contacts")
+}
+
+model NotificationJob {
+  id                String    @id @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  restaurantId      String    @map("restaurant_id") @db.Uuid
+  locationId        String    @map("location_id") @db.Uuid
+  orderId           String    @map("order_id") @db.Uuid
+  channel           String
+  notificationType  String    @map("notification_type")
+  generation        Int       @default(1)
+  destination       String
+  destinationMasked String    @map("destination_masked")
+  status            String
+  provider          String
+  providerMessageId String?   @map("provider_message_id")
+  attemptCount      Int       @default(0) @map("attempt_count")
+  nextAttemptAt     DateTime  @map("next_attempt_at") @db.Timestamptz(6)
+  claimedAt         DateTime? @map("claimed_at") @db.Timestamptz(6)
+  claimedBy         String?   @map("claimed_by")
+  sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
+  lastErrorCode     String?   @map("last_error_code")
+  lastErrorMessage  String?   @map("last_error_message")
+  payloadJson       Json      @map("payload_json")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  order        Order        @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId, notificationType, channel, generation])
+  @@unique([id, organizationId])
+  @@index([locationId, status, nextAttemptAt])
+  @@index([organizationId])
+  @@map("notification_jobs")
 }
 
 /// Durable mock-PSP ledger. Not tenant-owned application state; no RLS.

@@ -33,7 +33,7 @@ Organization (SaaS isolation + RLS) → Restaurant (brand) → Location (operati
 | Payment | Payment/refund + `PaymentProvider` port | Confirm orders |
 | Token | Sequences + allocate (finalize only) | — |
 | Kitchen | Stations, routing, `KitchenProvisioningService` (downstream of `OrderConfirmed`), task commands, READY aggregation | Payments; must not be a second paid-order writer |
-| Printing | Phase 6 — not implemented | Device I/O inside finalize |
+| Printing / Notifications | Downstream of `OrderConfirmed` / `KitchenTasksProvisioned` / `OrderReady`. Print jobs + mock SMS/WhatsApp. Never inside finalize | Device I/O or notify I/O inside finalize / provision / READY |
 | Tenant | Org/restaurant/location, capabilities, `provider_accounts` | — |
 | Device / IAM | HMAC devices, RBAC, sessions, short-lived device WS tickets | Customer accounts |
 | Outbox worker | `SKIP LOCKED`; kitchen handler calls `provisionOrder` **before** marking `OrderConfirmed` processed | Creating a second kitchen writer inside finalize |
@@ -119,10 +119,14 @@ Phase 0 architecture **approved** (including 0.1 HMAC key storage and account-sc
 
 Phase 4 payments and tokens are implemented in `apps/api` + `apps/kiosk` (see `PHASE-4-IMPLEMENTATION-REPORT.md` and `PHASE-4-SELF-REVIEW.md`) and remediated in `PHASE-4-REMEDIATION-REPORT.md`: MOCK UPI, cash confirm, webhook inbox (`processed_at` ack), `CAPTURED_MISMATCH`, durable mock-provider state, `PaymentFinalizationService.finalizeCapturedPayment`, location-timezone tokens.
 
-Phase 5 kitchen / KDS / token display is implemented in `apps/api` + `apps/kitchen` + `apps/token-display` (see `PHASE-5-IMPLEMENTATION-REPORT.md` and `PHASE-5-REMEDIATION-REPORT.md`). **Authoritative kitchen writer:** `KitchenProvisioningService.provisionOrder` after durable `OrderConfirmed`. `PaymentFinalizationService` remains the only paid-order finalizer and does **not** insert kitchen tasks. Task states: `QUEUED` / `IN_PROGRESS` / `COMPLETED` / `CANCELLED`. Order fulfillment: `CONFIRMED` → `PREPARING` → `READY` (READY = ≥1 required task and all required completed). Device browser WS uses a short-lived ticket (`POST /devices/me/ws-ticket`), never HMAC query params. Recovery paginates and backs off failed rows. Token-display voice = server `voiceAnnouncementEnabled` AND local toggle. V1 realtime is API-process-local; worker provision may not push WS — KDS GET/poll/reconnect is accepted. See [ADR 0018](./adr/0018-kitchen-provisioning-downstream.md). **Do not start Phase 6** (printing / SMS / WhatsApp). No real Razorpay/Cashfree (Phase 7).
+Phase 5 kitchen / KDS / token display is implemented in `apps/api` + `apps/kitchen` + `apps/token-display` (see `PHASE-5-IMPLEMENTATION-REPORT.md` and `PHASE-5-REMEDIATION-REPORT.md`). **Authoritative kitchen writer:** `KitchenProvisioningService.provisionOrder` after durable `OrderConfirmed`. `PaymentFinalizationService` remains the only paid-order finalizer and does **not** insert kitchen tasks. Task states: `QUEUED` / `IN_PROGRESS` / `COMPLETED` / `CANCELLED`. Order fulfillment: `CONFIRMED` → `PREPARING` → `READY` (READY = ≥1 required task and all required completed). Device browser WS uses a short-lived ticket (`POST /devices/me/ws-ticket`), never HMAC query params. Recovery paginates and backs off failed rows. Token-display voice = server `voiceAnnouncementEnabled` AND local toggle. V1 realtime is API-process-local; worker provision may not push WS — KDS GET/poll/reconnect is accepted. See [ADR 0018](./adr/0018-kitchen-provisioning-downstream.md).
+
+Phase 6 printing / receipts / KOT / mock notifications are implemented (see `PHASE-6-IMPLEMENTATION-REPORT.md`). Print and notify are downstream of durable outbox events and must not roll back paid/kitchen state.
+
+Phase 7 Razorpay is implemented (see `PHASE-7-IMPLEMENTATION-REPORT.md` and `PHASE-7-REMEDIATION-REPORT.md`). Create is TX1 → network → TX2. Create timeout is provider-create `UNCERTAIN`, never paid. Retry recovers by receipt before another provider POST. Razorpay webhook secret is not the API key secret. Reconciliation lists ids, queries the provider **outside** the tenant TX, then re-reads and calls `finalizeCapturedPayment`. Browser checkout is UX only. **Do not start Phase 8.**
 
 **Rate limiting:** in-process `MemoryRateLimiter` is **best-effort abuse protection** for login, pairing redeem, pairing-code issuance, catalog sessions, public order mutations, and payment creates. Restart clears counters. Multi-instance production must replace the store (PostgreSQL first; Redis only if a later ADR requires it). Never store password, pairing-code, or `orderAccessToken` plaintext in rate-limit keys.
 
 **Future KEK re-encryption (not built):** add a maintenance command/job that re-wraps `devices.credential_key_ciphertext` (and `qr_signing_keys`) under a new `DEVICE_KEY_VERSION` without changing the device HMAC key. Do not invent a secret-manager product in Phase 1.
 
-**AI rule:** `implementation-context.md` → one relevant doc/ADR → implement. Do not start Phase 6 until Phase 5 is externally approved.
+**AI rule:** `implementation-context.md` → one relevant doc/ADR → implement.

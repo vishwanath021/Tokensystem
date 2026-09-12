@@ -199,12 +199,16 @@ Client `placeOrder` (before the webhook):
 
 ```text
 CheckoutService.placeOrder
-  → Order AWAITING_PAYMENT + Payment PENDING (one live attempt)
+  → Order AWAITING_PAYMENT + Payment CREATED/PENDING (one live attempt)
   → commit
-  → PaymentProvider.createPayment
+  → PaymentProvider.createPayment   (no tenant TX held)
   → store provider ids
   → return { orderId, paymentId, action, orderAccessToken }
 ```
+
+Real PSP (Razorpay) create is **TX1 reserve → network → TX2 attach**. A create timeout after the request is sent marks provider-create `UNCERTAIN`, not paid. Retry looks up by deterministic receipt before another `POST /orders`. `UNCERTAIN` never confirms the order. Webhook and reconciliation remain authoritative. `PaymentFinalizationService.finalizeCapturedPayment` is the only successful-payment writer.
+
+Razorpay **API key secret** (`secret_ref`) and **webhook signing secret** (`webhook_secret_ref`) are separate. Razorpay webhooks must not fall back to the API key secret.
 
 ### Critical rules
 
@@ -219,7 +223,7 @@ CheckoutService.placeOrder
 
 ```text
 1. Resolve provider_accounts by opaque URL id. Unknown → 404.
-2. Load secret via secret_ref. verifyWebhook(raw body, secret). Invalid → 400/401. Do not 200.
+2. Load webhook secret (`webhook_secret_ref` for Razorpay; mock may use `secret_ref`). verifyWebhook(raw body, secret). Invalid → 400/401. Do not 200.
 3. Bind TenantContext from the account. Reject if later payment.org ≠ account.org.
 4. BEGIN transaction
    SET LOCAL app.organization_id

@@ -17,6 +17,9 @@ export type BootstrapProviderAccount = {
   external_merchant_id: string;
   secret_ref: string;
   status: string;
+  environment?: string;
+  public_credential_ref?: string | null;
+  webhook_secret_ref?: string | null;
 };
 
 export type BootstrapSession = {
@@ -93,6 +96,7 @@ export interface BootstrapLookups {
   lookupOrderAccessByTokenHash(tokenHash: string): Promise<BootstrapOrderAccess | null>;
 }
 
+/** Closed SECURITY DEFINER lookup set used before a tenant transaction exists (login, pairing, device HMAC, WS tickets). */
 export function createBootstrapLookups(prisma: PrismaClient): BootstrapLookups {
   return {
     async lookupOrganizationBySlug(slug: string) {

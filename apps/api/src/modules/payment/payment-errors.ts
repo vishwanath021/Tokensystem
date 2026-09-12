@@ -1,0 +1,26 @@
+import type { PaymentErrorCode } from "@tokensystem/shared";
+import { AppError, type ErrorCode } from "../../lib/errors.js";
+
+const STATUS: Record<PaymentErrorCode, number> = {
+  PAYMENT_METHOD_DISABLED: 400,
+  PAYMENT_ALREADY_SUCCEEDED: 409,
+  PAYMENT_ATTEMPT_ACTIVE: 409,
+  PAYMENT_NOT_PAYABLE: 409,
+  PAYMENT_AMOUNT_MISMATCH: 409,
+  PAYMENT_PROVIDER_ERROR: 502,
+  PAYMENT_PROVIDER_UNAVAILABLE: 502,
+  PAYMENT_PROVIDER_TIMEOUT: 504,
+  PAYMENT_PROVIDER_CONFIGURATION_INVALID: 502,
+  PAYMENT_PROVIDER_RESPONSE_INVALID: 502,
+  PAYMENT_PROVIDER_SIGNATURE_INVALID: 401,
+  PAYMENT_PROVIDER_IDENTITY_AMBIGUOUS: 409,
+  PAYMENT_EXPIRED: 410,
+  WEBHOOK_INVALID: 401,
+  CASH_CONFIRM_FORBIDDEN: 403,
+  DOUBLE_CAPTURE_DETECTED: 409,
+  ORDER_PAYMENT_EXPIRED: 410,
+};
+
+export function paymentError(code: PaymentErrorCode, message: string, details?: unknown): AppError {
+  return new AppError(code as ErrorCode, message, STATUS[code], details);
+}

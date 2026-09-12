@@ -17,10 +17,19 @@ const DENY = new Set([
   "order_access_token",
   "secret",
   "secretRef",
+  "keySecret",
+  "key_secret",
+  "webhookSecret",
+  "webhook_secret",
   "x-mock-signature",
   "x-razorpay-signature",
   "webhookSignature",
   "credential_key_ciphertext",
+  "phone",
+  "phonenumber",
+  "phone_e164",
+  "phonee164",
+  "destination",
 ]);
 
 function redactValue(_key: string, value: unknown): unknown {
@@ -28,7 +37,9 @@ function redactValue(_key: string, value: unknown): unknown {
   return "[redacted]";
 }
 
-export function createLogger(config: AppConfig) {
+const SENSITIVE_KEY = /secret|authorization|signature|password|cookie/i;
+
+export function createLogger(config: AppConfig, destination?: pino.DestinationStream) {
   return pino({
     level: config.LOG_LEVEL,
     redact: {
@@ -57,7 +68,7 @@ export function createLogger(config: AppConfig) {
       logMethod(args, method) {
         if (args[0] && typeof args[0] === "object") {
           for (const key of Object.keys(args[0] as Record<string, unknown>)) {
-            if (DENY.has(key.toLowerCase()) || DENY.has(key)) {
+            if (DENY.has(key.toLowerCase()) || DENY.has(key) || SENSITIVE_KEY.test(key)) {
               (args[0] as Record<string, unknown>)[key] = redactValue(key, (args[0] as Record<string, unknown>)[key]);
             }
           }
@@ -65,7 +76,7 @@ export function createLogger(config: AppConfig) {
         method.apply(this, args);
       },
     },
-  });
+  }, destination);
 }
 
 export type AppLogger = ReturnType<typeof createLogger>;

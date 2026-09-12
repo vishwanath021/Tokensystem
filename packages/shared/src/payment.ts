@@ -1,0 +1,51 @@
+export const PAYMENT_STATUSES = [
+  "CREATED",
+  "PENDING",
+  "SUCCEEDED",
+  "FAILED",
+  "CANCELLED",
+  "SUCCEEDED_DUPLICATE",
+  "CAPTURED_MISMATCH",
+  "REFUND_PENDING",
+  "PARTIALLY_REFUNDED",
+  "REFUNDED",
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export const LIVE_PAYMENT_STATUSES = ["CREATED", "PENDING"] as const;
+export type LivePaymentStatus = (typeof LIVE_PAYMENT_STATUSES)[number];
+
+export const PAYMENT_METHODS = ["UPI", "CASH"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const PAYMENT_PROVIDERS = ["MOCK_UPI", "MOCK", "MANUAL", "RAZORPAY", "CASHFREE"] as const;
+export type PaymentProviderName = (typeof PAYMENT_PROVIDERS)[number];
+
+export const PROVIDER_ENVIRONMENTS = ["TEST", "LIVE"] as const;
+export type ProviderEnvironment = (typeof PROVIDER_ENVIRONMENTS)[number];
+
+export const UPI_PROVIDER_ACCOUNT_TYPES = ["MOCK_UPI", "MOCK", "RAZORPAY"] as const;
+
+export const PROVIDER_CREATE_STATUSES = ["NOT_STARTED", "IN_FLIGHT", "ATTACHED", "UNCERTAIN", "FAILED"] as const;
+export type ProviderCreateStatus = (typeof PROVIDER_CREATE_STATUSES)[number];
+
+export const PAYMENT_ERROR_CODES = [
+  "PAYMENT_METHOD_DISABLED",
+  "PAYMENT_ALREADY_SUCCEEDED",
+  "PAYMENT_ATTEMPT_ACTIVE",
+  "PAYMENT_NOT_PAYABLE",
+  "PAYMENT_AMOUNT_MISMATCH",
+  "PAYMENT_PROVIDER_ERROR",
+  "PAYMENT_PROVIDER_UNAVAILABLE",
+  "PAYMENT_PROVIDER_TIMEOUT",
+  "PAYMENT_PROVIDER_CONFIGURATION_INVALID",
+  "PAYMENT_PROVIDER_RESPONSE_INVALID",
+  "PAYMENT_PROVIDER_SIGNATURE_INVALID",
+  "PAYMENT_PROVIDER_IDENTITY_AMBIGUOUS",
+  "PAYMENT_EXPIRED",
+  "WEBHOOK_INVALID",
+  "CASH_CONFIRM_FORBIDDEN",
+  "DOUBLE_CAPTURE_DETECTED",
+  "ORDER_PAYMENT_EXPIRED",
+] as const;
+export type PaymentErrorCode = (typeof PAYMENT_ERROR_CODES)[number];
