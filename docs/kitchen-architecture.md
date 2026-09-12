@@ -1,21 +1,37 @@
 # Kitchen Architecture
 
-Status: Phase 0 design — **remediated 2026-08-30**
+Status: Phase 5 implementation is authoritative.  
+Phase 0 design below is **superseded by Phase 4/5 implementation decision** / [ADR 0018](./adr/0018-kitchen-provisioning-downstream.md) wherever it says finalize creates kitchen tasks or uses `NEW`/`ACCEPTED`/`PREPARING`/`READY` as **task** statuses.
+
+## Current source of truth (Phase 5)
+
+1. `PaymentFinalizationService` remains the only paid-order finalizer.
+2. It does **not** create kitchen tasks.
+3. It writes `OrderConfirmed` transactionally with SUCCEEDED payment + token.
+4. `KitchenProvisioningService.provisionOrder` consumes that durable event downstream.
+5. Provisioning failure cannot roll back payment/token.
+6. Provisioning is idempotent and independently recoverable.
+7. Kitchen **task** states: `QUEUED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`.
+8. Order fulfillment states: `CONFIRMED` → `PREPARING` → `READY`.
+9. `READY` requires at least one required task and all required tasks `COMPLETED`.
+10. This supersedes “create kitchen work inside finalization.”
+
+Do not implement a second kitchen writer inside finalize. Printing / SMS / WhatsApp are Phase 6 and are not implemented.
 
 ## 1. Purpose
 
-Turn a **confirmed** order into station-level work, show it on cheap tablets/TVs (KDS), optionally print KOTs, and roll station progress back up to one customer order and one token.
+Turn a **confirmed paid** order into station-level work, show it on cheap tablets/TVs (KDS), and roll station progress back up to one customer order and one token.
 
 ## 2. Principles
 
 - Kitchen never sees unpaid orders.
 - One order, one token, many tasks.
-- **One writer for task rows:** `Kitchen.createRequiredTasks`, called only from `PaymentFinalizationService`.
-- Outbox events (`KitchenTasksCreated`, `OrderConfirmed`) notify KDS / print wake / realtime / analytics. They **must not** insert tasks.
-- Cooks mutate **tasks**, not order status enums.
-- Order status is derived from tasks (plus explicit complete/cancel).
-- Station routing is configuration. Missing routing → default **MAIN**, never zero required tasks.
-- Printer I/O does not block cooking.
+- **One writer for task rows:** `KitchenProvisioningService.provisionOrder`, downstream of durable `OrderConfirmed`.
+- Outbox `OrderConfirmed` is the durable trigger. The handler inserts tasks; the outbox row itself is not an insert. Do not create tasks from KDS.
+- Cooks mutate **tasks**, not payment/token.
+- Order fulfillment is aggregated from required tasks.
+- Station routing is configuration (variant `catalogKey` replaces item-level when present). Missing routing → default **MAIN**.
+- Printer I/O is Phase 6 and does not exist in V1.
 
 ## 3. Stations
 
@@ -32,46 +48,48 @@ Every active location has a `MAIN` station with `is_required_for_ready = true` (
 
 ## 4. Routing and task creation (exactly one place)
 
-`item_station_routes` maps items → stations. At finalize:
+**Superseded by Phase 4/5:** creation happens in `provisionOrder`, not inside finalize.
+
+`kitchen_routing_rules` maps catalogKey → stations. Variant key replaces item-level when present. At provision:
 
 ```text
-Kitchen.createRequiredTasks(order):
+KitchenProvisioningService.provisionOrder(order):
   for each order line, collect stations from routes
   if none: use MAIN
   insert kitchen_tasks for each distinct station (ON CONFLICT DO NOTHING)
   required = tasks whose station.is_required_for_ready
-  if count(required) < 1: FAIL the finalize transaction
+  if count(required) < 1: FAIL provisioning only (payment/token unchanged)
 ```
+
+**Idempotency:** unique `(order_id, station_id)` plus `kitchen_provisionings.order_id`. Re-running provision after a retry does not duplicate tasks.
 
 Example: 2 Idli → IDLI, 1 Dosa → DOSA, 2 Coffee → BEVERAGE → three tasks, one token.
 
 PACKING (V1): created at confirm for TAKEAWAY if a PACKING station exists. PACKING may only move to READY when all other **required food** stations for that order are fulfilled (application guard). DINE_IN without PACKING: READY when all required food stations are fulfilled.
 
-**Idempotency:** unique `(order_id, kitchen_station_id)`. Re-running finalize after a retry does not duplicate tickets.
-
 ## 5. Task state machine
+
+**Current (Phase 5):**
 
 ```mermaid
 stateDiagram-v2
-  [*] --> NEW
-  NEW --> ACCEPTED : cookAccept
-  NEW --> PREPARING : autoStart
-  ACCEPTED --> PREPARING : start
-  PREPARING --> READY : stationDone
-  READY --> COMPLETED : bump / order collected
-  NEW --> CANCELLED : orderCancelledAfterConfirm
-  ACCEPTED --> CANCELLED : orderCancelledAfterConfirm
-  PREPARING --> CANCELLED : orderCancelledAfterConfirm
+  [*] --> QUEUED
+  QUEUED --> IN_PROGRESS : start
+  IN_PROGRESS --> COMPLETED : complete
+  QUEUED --> CANCELLED : orderCancelledAfterConfirm
+  IN_PROGRESS --> CANCELLED : orderCancelledAfterConfirm
 ```
 
 | Status | Meaning |
 |---|---|
-| `NEW` | Ticket visible |
-| `ACCEPTED` | Cook claimed |
-| `PREPARING` | In progress |
-| `READY` | Station finished its items |
-| `COMPLETED` | Bumped / order collected. **`close_reason = FULFILLED` only** |
-| `CANCELLED` | Closed because the **order** was cancelled after confirm. **Not** fulfilled. |
+| `QUEUED` | Visible on the assigned station |
+| `IN_PROGRESS` | Cook started the station ticket |
+| `COMPLETED` | Station finished. Counts toward order READY when `required` |
+| `CANCELLED` | Closed because the order was cancelled after confirm. **Not** fulfilled |
+
+`READY` is an **order** fulfillment status, not a task status.
+
+Historical Phase 0 vocabulary (`NEW` / `ACCEPTED` / `PREPARING` / `READY` as task statuses) is **superseded** and must not be implemented.
 
 `CANCELLED` must never be stored as `COMPLETED`.
 
@@ -81,26 +99,25 @@ Task updates: `UPDATE … WHERE id = $id AND version = $v` (or `status = expecte
 
 Let `R` = tasks for the order whose station has `is_required_for_ready = true`.
 
-**Invariant after confirm:** `count(R) >= 1`. Confirm fails otherwise.
+**Invariant after successful provision:** `count(R) >= 1`. Provision fails otherwise; payment stays `SUCCEEDED`.
 
 | Condition | Order status |
 |---|---|
-| Just confirmed | `CONFIRMED` |
-| Any of R in ACCEPTED/PREPARING; none of R fulfilled | `ACCEPTED` or `PREPARING` |
-| Some but not all of R **fulfilled** | `PARTIALLY_READY` |
-| All of R **fulfilled** and `count(R) >= 1` | `READY` |
-| Order collected | `COMPLETED` (fulfilled tasks → COMPLETED) |
-| Any **required** task `CANCELLED` (manager cancel) | Order `CANCELLED`; remaining required tasks `CANCELLED`; **not** READY |
+| Paid + token; kitchen not yet started | `CONFIRMED` |
+| First required start or complete | `PREPARING` |
+| All of R `COMPLETED` and `count(R) >= 1` | `READY` |
 
-**Fulfilled** means status `READY` or (`COMPLETED` and `close_reason = FULFILLED`).
+`ACCEPTED` and `PARTIALLY_READY` as order statuses are Phase 0 vocabulary and are **not** current V1 states.
 
-**Not fulfilled:** `NEW`, `ACCEPTED`, `PREPARING`, `CANCELLED`.
+**Fulfilled** means task status `COMPLETED` and `required = true`.
+
+**Not fulfilled:** `QUEUED`, `IN_PROGRESS`, `CANCELLED`.
 
 Non-required stations do not block READY.
 
 If a **required** task is cancelled while others are still cooking, the parent order is `CANCELLED` (paid cancel path), not `PARTIALLY_READY`. Do not announce the token as ready.
 
-Empty `R` after confirm is a **bug**; treat as failed finalize, not READY.
+Empty `R` after provision is a **bug**; treat as failed provisioning, not READY, and never fail the payment.
 
 Partial-ready is station-level, not “1 of 2 dosas.” V1 does not split quantity.
 
@@ -116,7 +133,7 @@ Partial-ready is station-level, not “1 of 2 dosas.” V1 does not split quanti
 
 | Event | When | May insert tasks? |
 |---|---|---|
-| `KitchenTasksCreated` | Finalize, after inserts | **No** — notify only |
+| `KitchenTasksCreated` | After successful `provisionOrder` | **No** — notify only |
 | `OrderAccepted` / `OrderPreparing` / `OrderPartiallyReady` / `OrderReady` | Derived | No |
 | `PrintRequested` (KOT) | Finalize enqueue | No |
 
@@ -130,6 +147,6 @@ Printing is not in Kitchen. Finalize enqueues jobs. Reprint is a new job, audite
 
 - Confirm payments, allocate tokens, change prices
 - Client-sent “order is READY”
-- Creating tasks from outbox/KDS
+- Creating tasks from KDS or from `PaymentFinalizationService`
 - Reading other locations’ tasks
 - Treating `CANCELLED` as fulfilled

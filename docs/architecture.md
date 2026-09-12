@@ -92,7 +92,7 @@ flowchart TB
 
 **Customer Display is not a domain module.** It is a read model + websocket topic over tokens and orders.
 
-**Outbox does not create kitchen tasks.** Kitchen tasks are created only inside `PaymentFinalizationService`.
+**Superseded by Phase 4/5 implementation decision / [ADR 0018](./adr/0018-kitchen-provisioning-downstream.md):** `PaymentFinalizationService` does **not** create kitchen tasks. It writes durable `OrderConfirmed`. `KitchenProvisioningService` is the kitchen writer. The outbox row is not itself an insert; the kitchen outbox **handler** calls `provisionOrder`. Do not implement a second kitchen writer inside finalize.
 
 ## 2. Why a modular monolith
 
@@ -127,7 +127,8 @@ These are **not** domain aggregates. They open transactions and call domain modu
 | Service | Commands |
 |---|---|
 | `CheckoutService` | `createDraft`, `placeOrder` (idempotent). Creates order `AWAITING_PAYMENT` + one live payment attempt. After commit, may call `PaymentProvider.createPayment` and store provider refs. Returns `orderAccessToken`. |
-| `PaymentFinalizationService` | **`finalizeCapturedPayment(paymentId)`** — the only writer that marks a capture succeeded **and** confirms the order, allocates the token, and creates kitchen tasks. Used by webhook, reconciliation poll, and cashier cash confirm. |
+| `PaymentFinalizationService` | **`finalizeCapturedPayment(paymentId)`** — the only writer that marks a capture succeeded, confirms the order, allocates the token, and writes durable `OrderConfirmed`. Used by webhook, reconciliation poll, and cashier cash confirm. **Does not** insert kitchen tasks ([ADR 0018](./adr/0018-kitchen-provisioning-downstream.md)). |
+| `KitchenProvisioningService` | **`provisionOrder`** — idempotent downstream kitchen writer. Consumes `OrderConfirmed`. Failure cannot roll back payment/token. |
 | `OrderExpiryService` | Expires unpaid drafts / awaiting-payment orders. Uses the same row locks as finalize. |
 | `PaymentReconciliationWorker` | **Required.** Polls provider for `PENDING` digital payments older than a threshold. On capture, calls `finalizeCapturedPayment`. |
 
@@ -145,13 +146,15 @@ Domain modules never import these services.
 6. If order needs fulfillment: reopen if `EXPIRED`/`CANCELLED` and never confirmed.
 7. `Token.allocate` (no-op if token already exists for this order).
 8. `Order.confirm` (no-op if already `CONFIRMED+`).
-9. `Kitchen.createRequiredTasks` (idempotent unique per station; **only writer**).
-10. `PrintJob.enqueue` initial receipt/KOT rows (durable intent, not device I/O).
-11. `Outbox.append` events.
+9. **Superseded by Phase 4/5:** do **not** call `Kitchen.createRequiredTasks` here.
+10. **Phase 6 / not implemented:** do not enqueue print jobs in V1 kitchen.
+11. `Outbox.append` including durable `OrderConfirmed`.
 12. `Audit.append` (`PAYMENT_FINALIZED` and `UNEXPIRE_ON_CAPTURE` when reopened).
 13. Commit.
 
-Physical print I/O, WebSocket fanout, and SMS/WhatsApp run **after** commit via the outbox worker.
+`KitchenProvisioningService` runs **after** commit from the `OrderConfirmed` handler (and a bounded recovery sweep). Physical print I/O, SMS/WhatsApp are Phase 6 and are not implemented. WebSocket fanout is a hint only.
+
+**V1 realtime limitation (accepted):** the WS hub is API-process-local. Worker provisioning may not push immediately. Durable state + KDS GET/poll/reconnect is correct. Do not add Kafka/Redis/NATS. Do not move kitchen inserts back into finalize to get a push.
 
 See [order-lifecycle.md](./order-lifecycle.md) and [payment-architecture.md](./payment-architecture.md).
 
@@ -166,7 +169,7 @@ See [order-lifecycle.md](./order-lifecycle.md) and [payment-architecture.md](./p
 | Ordering | **Module** | Order aggregate and legal transitions. Does **not** allocate tokens or mark payments succeeded. |
 | Payment | **Module** | Payment/refund aggregates + `PaymentProvider` port. Does **not** confirm orders. |
 | Token | **Module** | Sequences + allocation. Called only by `PaymentFinalizationService`. |
-| Kitchen | **Module** | Stations, **createRequiredTasks** (called only from finalize), task commands, readiness projection. |
+| Kitchen | **Module** | Stations, routing, `provisionOrder` (downstream of `OrderConfirmed`), task commands (`QUEUED`/`IN_PROGRESS`/`COMPLETED`/`CANCELLED`), READY aggregation. |
 | Printing | **Module** | Printers, jobs, enqueue. Adapter I/O is a worker. |
 | Notification | **Module** | `NotificationProvider` port + jobs. Never blocks finalize. |
 | Customer Display | **Not a module** | Query + `location:{id}:token-display` topic |
@@ -203,7 +206,8 @@ HTTP / WebSocket adapters
     → Menu, Kitchen (task commands), Reporting
 
 CheckoutService              → Ordering, Payment, Menu, Tenant, Audit
-PaymentFinalizationService   → Payment, Ordering, Token, Kitchen, Printing, Audit, Outbox
+PaymentFinalizationService   → Payment, Ordering, Token, Audit, Outbox
+KitchenProvisioningService   → Kitchen, Audit, Outbox
 OrderExpiryService           → Ordering, Payment, Audit
 PaymentReconciliationWorker  → PaymentProvider port, PaymentFinalizationService
 
@@ -214,7 +218,7 @@ Payment   → PaymentProvider port, Audit
             does NOT import Ordering, Token, Kitchen
 
 Token     → (tables only)
-Kitchen   → Menu (routing read at finalize), Audit
+Kitchen   → Menu/catalogKey routing read at provision, Audit
             does NOT import Ordering or Payment
 Printing  → (enqueue only in-process; adapters in worker)
 Notification → NotificationProvider port

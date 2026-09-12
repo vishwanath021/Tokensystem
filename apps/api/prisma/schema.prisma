@@ -1,0 +1,1151 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id        String   @id @db.Uuid
+  name      String
+  slug      String   @unique
+  status    String   @default("ACTIVE")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurants      Restaurant[]
+  locations        Location[]
+  locationSettings LocationSettings[]
+  providerAccounts ProviderAccount[]
+  users            User[]
+  roles            Role[]
+  userRoles        UserRole[]
+  devices          Device[]
+  pairingCodes     DevicePairingCode[]
+  sessions         StaffSession[]
+  replays          DeviceRequestReplay[]
+  auditLogs        AuditLog[]
+  outboxEvents     OutboxEvent[]
+  qrSigningKeys    QrSigningKey[]
+  taxRates         TaxRate[]
+  menus            Menu[]
+  menuSchedules    MenuSchedule[]
+  categories       Category[]
+  menuItems        MenuItem[]
+  itemVariants     ItemVariant[]
+  modifierGroups   ModifierGroup[]
+  modifiers        Modifier[]
+  itemModifierGroups MenuItemModifierGroup[]
+  itemAvailability ItemAvailability[]
+  locationItemPrices LocationItemPrice[]
+  catalogSessions  CatalogSession[]
+  orders           Order[]
+  orderItems       OrderItem[]
+  orderItemModifiers OrderItemModifier[]
+  orderStatusHistory OrderStatusHistory[]
+  orderAccessTokens OrderAccessToken[]
+  orderNumberSequences OrderNumberSequence[]
+  idempotencyKeys  IdempotencyKey[]
+  payments         Payment[]
+  paymentEvents    PaymentEvent[]
+  inboxEvents      InboxEvent[]
+  refunds          Refund[]
+  tokens           Token[]
+  tokenSequences   TokenSequence[]
+  kitchenStations  KitchenStation[]
+  kitchenRoutingRules KitchenRoutingRule[]
+  kitchenTasks     KitchenTask[]
+  kitchenProvisionings KitchenProvisioning[]
+  kitchenProvisioningFailures KitchenProvisioningFailure[]
+  deviceWsTickets DeviceWsTicket[]
+
+  @@map("organizations")
+}
+
+model Restaurant {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  slug           String
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  locations    Location[]
+
+  @@unique([organizationId, slug])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("restaurants")
+}
+
+model Location {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  restaurantId   String   @map("restaurant_id") @db.Uuid
+  name           String
+  slug           String
+  timezone       String   @default("Asia/Kolkata")
+  currency       String   @default("INR") @db.Char(3)
+  status         String   @default("ACTIVE")
+  addressLine    String?  @map("address_line")
+  city           String?
+  state          String?
+  phone          String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization     Organization      @relation(fields: [organizationId], references: [id])
+  restaurant       Restaurant        @relation(fields: [restaurantId], references: [id])
+  settings         LocationSettings?
+  providerAccounts ProviderAccount[]
+  devices          Device[]
+  pairingCodes     DevicePairingCode[]
+  auditLogs        AuditLog[]
+  outboxEvents     OutboxEvent[]
+  taxRates         TaxRate[]
+  menus            Menu[]
+  menuSchedules    MenuSchedule[]
+  categories       Category[]
+  menuItems        MenuItem[]
+  itemVariants     ItemVariant[]
+  modifierGroups   ModifierGroup[]
+  modifiers        Modifier[]
+  itemModifierGroups MenuItemModifierGroup[]
+  itemAvailability ItemAvailability[]
+  locationItemPrices LocationItemPrice[]
+  catalogSessions  CatalogSession[]
+  orders           Order[]
+  orderItems       OrderItem[]
+  orderStatusHistory OrderStatusHistory[]
+  orderAccessTokens OrderAccessToken[]
+  orderNumberSequences OrderNumberSequence[]
+  idempotencyKeys  IdempotencyKey[]
+  payments         Payment[]
+  inboxEvents      InboxEvent[]
+  refunds          Refund[]
+  tokens           Token[]
+  tokenSequences   TokenSequence[]
+  kitchenStations  KitchenStation[]
+  kitchenRoutingRules KitchenRoutingRule[]
+  kitchenTasks     KitchenTask[]
+  kitchenProvisionings KitchenProvisioning[]
+  kitchenProvisioningFailures KitchenProvisioningFailure[]
+  deviceWsTickets DeviceWsTicket[]
+
+  @@unique([restaurantId, slug])
+  @@unique([id, organizationId, restaurantId])
+  @@index([organizationId])
+  @@index([restaurantId])
+  @@map("locations")
+}
+
+model LocationSettings {
+  locationId            String   @id @map("location_id") @db.Uuid
+  organizationId        String   @map("organization_id") @db.Uuid
+  capabilities          Json
+  tokenResetPolicy      String   @default("DAILY") @map("token_reset_policy")
+  tokenPrefix           String?  @map("token_prefix")
+  orderNumberPrefix     String   @default("ORD") @map("order_number_prefix")
+  taxInclusive          Boolean  @default(true) @map("tax_inclusive")
+  draftOrderTtlSeconds  Int      @default(900) @map("draft_order_ttl_seconds")
+  cashUnpaidTtlSeconds  Int      @default(1800) @map("cash_unpaid_ttl_seconds")
+  voiceLocale           String   @default("en-IN") @map("voice_locale")
+  providerAccountId     String?  @map("provider_account_id") @db.Uuid
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization    Organization     @relation(fields: [organizationId], references: [id])
+  location        Location         @relation(fields: [locationId], references: [id])
+  providerAccount ProviderAccount? @relation(fields: [providerAccountId], references: [id])
+
+  @@index([organizationId])
+  @@map("location_settings")
+}
+
+model ProviderAccount {
+  id                 String   @id @db.Uuid
+  publicId           String   @unique @map("public_id")
+  organizationId     String   @map("organization_id") @db.Uuid
+  locationId         String?  @map("location_id") @db.Uuid
+  provider           String
+  externalMerchantId String   @map("external_merchant_id")
+  secretRef          String   @map("secret_ref")
+  status             String   @default("ACTIVE")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization     Organization       @relation(fields: [organizationId], references: [id])
+  location         Location?          @relation(fields: [locationId], references: [id])
+  locationSettings LocationSettings[]
+  payments         Payment[]
+  inboxEvents      InboxEvent[]
+  refunds          Refund[]
+  mockProviderStates MockPaymentProviderState[]
+
+  @@unique([id, organizationId])
+  @@unique([provider, externalMerchantId])
+  @@index([organizationId])
+  @@index([locationId])
+  @@map("provider_accounts")
+}
+
+model User {
+  id             String    @id @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  email          String    @db.Citext
+  passwordHash   String    @map("password_hash")
+  name           String
+  status         String    @default("ACTIVE")
+  discardedAt    DateTime? @map("discarded_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  roles        UserRole[]
+  sessions     StaffSession[]
+  pairingCodes DevicePairingCode[]
+
+  @@unique([organizationId, email])
+  @@index([organizationId, status])
+  @@map("users")
+}
+
+model Role {
+  id             String  @id @db.Uuid
+  organizationId String? @map("organization_id") @db.Uuid
+  code           String
+  name           String
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  userRoles    UserRole[]
+
+  @@unique([organizationId, code])
+  @@map("roles")
+}
+
+model UserRole {
+  id             String @id @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  userId         String @map("user_id") @db.Uuid
+  roleId         String @map("role_id") @db.Uuid
+  scopeType      String @map("scope_type")
+  scopeId        String @map("scope_id") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+  role         Role         @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, roleId, scopeType, scopeId])
+  @@index([organizationId, userId])
+  @@map("user_roles")
+}
+
+model Device {
+  id                       String    @id @db.Uuid
+  organizationId           String    @map("organization_id") @db.Uuid
+  locationId               String    @map("location_id") @db.Uuid
+  type                     String
+  name                     String
+  status                   String    @default("PENDING")
+  credentialKeyCiphertext  Bytes     @map("credential_key_ciphertext")
+  credentialKeyVersion     String    @map("credential_key_version")
+  credentialKeyId          String    @map("credential_key_id")
+  config                   Json      @default("{}")
+  appVersion               String?   @map("app_version")
+  lastSeenAt               DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization        @relation(fields: [organizationId], references: [id])
+  location     Location            @relation(fields: [locationId], references: [id])
+  pairingCodes DevicePairingCode[]
+  replays      DeviceRequestReplay[]
+  wsTickets    DeviceWsTicket[]
+
+  @@index([locationId, type])
+  @@index([organizationId])
+  @@map("devices")
+}
+
+model DevicePairingCode {
+  id              String    @id @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  locationId      String    @map("location_id") @db.Uuid
+  deviceType      String    @map("device_type")
+  name            String
+  codeHash        String    @unique @map("code_hash")
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  redeemedAt      DateTime? @map("redeemed_at") @db.Timestamptz(6)
+  createdByUserId String    @map("created_by_user_id") @db.Uuid
+  deviceId        String?   @map("device_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  createdBy    User         @relation(fields: [createdByUserId], references: [id])
+  device       Device?      @relation(fields: [deviceId], references: [id])
+
+  @@index([organizationId])
+  @@map("device_pairing_codes")
+}
+
+model StaffSession {
+  id             String    @id @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, userId])
+  @@map("staff_sessions")
+}
+
+model DeviceRequestReplay {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  deviceId       String   @map("device_id") @db.Uuid
+  requestTs      BigInt   @map("request_ts")
+  bodyHash       String   @map("body_hash")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  device       Device       @relation(fields: [deviceId], references: [id])
+
+  @@unique([deviceId, requestTs, bodyHash])
+  @@index([createdAt])
+  @@map("device_request_replays")
+}
+
+model AuditLog {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  locationId     String?  @map("location_id") @db.Uuid
+  actorType      String   @map("actor_type")
+  actorId        String?  @map("actor_id") @db.Uuid
+  action         String
+  entityType     String   @map("entity_type")
+  entityId       String?  @map("entity_id") @db.Uuid
+  beforeJson     Json?    @map("before_json")
+  afterJson      Json?    @map("after_json")
+  requestId      String?  @map("request_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location?    @relation(fields: [locationId], references: [id])
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([entityType, entityId])
+  @@index([locationId, action, createdAt])
+  @@map("audit_logs")
+}
+
+model OutboxEvent {
+  id             String    @id @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  locationId     String?   @map("location_id") @db.Uuid
+  aggregateType  String    @map("aggregate_type")
+  aggregateId    String    @map("aggregate_id") @db.Uuid
+  eventType      String    @map("event_type")
+  payload        Json
+  correlationId  String?   @map("correlation_id")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  availableAt    DateTime  @default(now()) @map("available_at") @db.Timestamptz(6)
+  claimedAt      DateTime? @map("claimed_at") @db.Timestamptz(6)
+  claimedBy      String?   @map("claimed_by")
+  claimUntil     DateTime? @map("claim_until") @db.Timestamptz(6)
+  processedAt    DateTime? @map("processed_at") @db.Timestamptz(6)
+  attemptCount   Int       @default(0) @map("attempt_count")
+  lastError      String?   @map("last_error")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location?    @relation(fields: [locationId], references: [id])
+
+  @@index([availableAt])
+  @@map("outbox_events")
+}
+
+model QrSigningKey {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  kid            String
+  keyCiphertext  Bytes    @map("key_ciphertext")
+  keyVersion     String   @map("key_version")
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, kid])
+  @@map("qr_signing_keys")
+}
+
+model TaxRate {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  locationId     String   @map("location_id") @db.Uuid
+  code           String
+  name           String
+  rateBps        Int      @map("rate_bps")
+  inclusive      Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  items        MenuItem[]
+
+  @@unique([locationId, code])
+  @@index([organizationId])
+  @@map("tax_rates")
+}
+
+model Menu {
+  id             String    @id @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  locationId     String    @map("location_id") @db.Uuid
+  lineageId      String    @map("lineage_id") @db.Uuid
+  name           String
+  status         String    @default("DRAFT")
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz(6)
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  location     Location      @relation(fields: [locationId], references: [id])
+  schedules    MenuSchedule[]
+  categories   Category[]
+  items        MenuItem[]
+
+  @@index([locationId, status])
+  @@index([lineageId, status])
+  @@index([organizationId])
+  @@map("menus")
+}
+
+model MenuSchedule {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  locationId     String   @map("location_id") @db.Uuid
+  menuId         String   @map("menu_id") @db.Uuid
+  categoryId     String?  @map("category_id") @db.Uuid
+  name           String
+  daysOfWeek     Int[]    @map("days_of_week")
+  startTime      DateTime @map("start_time") @db.Time(6)
+  endTime        DateTime @map("end_time") @db.Time(6)
+  wrapsNextDay   Boolean  @default(false) @map("wraps_next_day")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  menu         Menu         @relation(fields: [menuId], references: [id])
+  category     Category?    @relation(fields: [categoryId], references: [id])
+
+  @@index([menuId])
+  @@index([locationId])
+  @@index([organizationId])
+  @@map("menu_schedules")
+}
+
+model Category {
+  id             String  @id @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  locationId     String  @map("location_id") @db.Uuid
+  menuId         String  @map("menu_id") @db.Uuid
+  catalogKey     String  @map("catalog_key") @db.Uuid
+  name           String
+  sortOrder      Int     @default(0) @map("sort_order")
+  isHidden       Boolean @default(false) @map("is_hidden")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  location     Location      @relation(fields: [locationId], references: [id])
+  menu         Menu          @relation(fields: [menuId], references: [id])
+  items        MenuItem[]
+  schedules    MenuSchedule[]
+
+  @@index([menuId, sortOrder])
+  @@index([organizationId])
+  @@map("categories")
+}
+
+model MenuItem {
+  id             String    @id @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  locationId     String    @map("location_id") @db.Uuid
+  menuId         String    @map("menu_id") @db.Uuid
+  categoryId     String    @map("category_id") @db.Uuid
+  catalogKey     String    @map("catalog_key") @db.Uuid
+  name           String
+  description    String?
+  imageUrl       String?   @map("image_url")
+  basePricePaise BigInt    @map("base_price_paise")
+  taxRateId      String?   @map("tax_rate_id") @db.Uuid
+  isHidden       Boolean   @default(false) @map("is_hidden")
+  isSoldOut      Boolean   @default(false) @map("is_sold_out")
+  hasVariants    Boolean   @default(false) @map("has_variants")
+  sortOrder      Int       @default(0) @map("sort_order")
+  discardedAt    DateTime? @map("discarded_at") @db.Timestamptz(6)
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization   Organization            @relation(fields: [organizationId], references: [id])
+  location       Location                @relation(fields: [locationId], references: [id])
+  menu           Menu                    @relation(fields: [menuId], references: [id])
+  category       Category                @relation(fields: [categoryId], references: [id])
+  taxRate        TaxRate?                @relation(fields: [taxRateId], references: [id])
+  variants       ItemVariant[]
+  modifierLinks  MenuItemModifierGroup[]
+  availability   ItemAvailability[]
+
+  @@index([menuId, discardedAt])
+  @@index([locationId, isSoldOut])
+  @@index([organizationId])
+  @@map("menu_items")
+}
+
+model ItemVariant {
+  id             String  @id @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  locationId     String  @map("location_id") @db.Uuid
+  menuItemId     String  @map("menu_item_id") @db.Uuid
+  catalogKey     String  @map("catalog_key") @db.Uuid
+  name           String
+  pricePaise     BigInt  @map("price_paise")
+  isAvailable    Boolean @default(true) @map("is_available")
+  sortOrder      Int     @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization   Organization       @relation(fields: [organizationId], references: [id])
+  location       Location           @relation(fields: [locationId], references: [id])
+  menuItem       MenuItem           @relation(fields: [menuItemId], references: [id])
+  availability   ItemAvailability[]
+
+  @@unique([menuItemId, name])
+  @@index([organizationId])
+  @@map("item_variants")
+}
+
+model ModifierGroup {
+  id             String  @id @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  locationId     String  @map("location_id") @db.Uuid
+  catalogKey     String  @map("catalog_key") @db.Uuid
+  name           String
+  minSelect      Int     @default(0) @map("min_select")
+  maxSelect      Int     @default(1) @map("max_select")
+  required       Boolean @default(false)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization            @relation(fields: [organizationId], references: [id])
+  location     Location                @relation(fields: [locationId], references: [id])
+  modifiers    Modifier[]
+  itemLinks    MenuItemModifierGroup[]
+
+  @@index([locationId])
+  @@index([organizationId])
+  @@map("modifier_groups")
+}
+
+model Modifier {
+  id              String  @id @db.Uuid
+  organizationId  String  @map("organization_id") @db.Uuid
+  locationId      String  @map("location_id") @db.Uuid
+  modifierGroupId String  @map("modifier_group_id") @db.Uuid
+  catalogKey      String  @map("catalog_key") @db.Uuid
+  name            String
+  priceDeltaPaise BigInt  @default(0) @map("price_delta_paise")
+  isAvailable     Boolean @default(true) @map("is_available")
+  sortOrder       Int     @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  location       Location      @relation(fields: [locationId], references: [id])
+  modifierGroup  ModifierGroup @relation(fields: [modifierGroupId], references: [id])
+
+  @@index([modifierGroupId])
+  @@index([organizationId])
+  @@map("modifiers")
+}
+
+model MenuItemModifierGroup {
+  id              String @id @db.Uuid
+  organizationId  String @map("organization_id") @db.Uuid
+  locationId      String @map("location_id") @db.Uuid
+  menuItemId      String @map("menu_item_id") @db.Uuid
+  modifierGroupId String @map("modifier_group_id") @db.Uuid
+  sortOrder       Int    @default(0) @map("sort_order")
+
+  organization  Organization  @relation(fields: [organizationId], references: [id])
+  location      Location      @relation(fields: [locationId], references: [id])
+  menuItem      MenuItem      @relation(fields: [menuItemId], references: [id])
+  modifierGroup ModifierGroup @relation(fields: [modifierGroupId], references: [id])
+
+  @@unique([menuItemId, modifierGroupId])
+  @@index([organizationId])
+  @@map("menu_item_modifier_groups")
+}
+
+model ItemAvailability {
+  id              String    @id @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  locationId      String    @map("location_id") @db.Uuid
+  menuItemId        String    @map("menu_item_id") @db.Uuid
+  variantId         String?   @map("variant_id") @db.Uuid
+  itemCatalogKey    String    @map("item_catalog_key") @db.Uuid
+  variantCatalogKey String?   @map("variant_catalog_key") @db.Uuid
+  state             String
+  startsAt        DateTime? @map("starts_at") @db.Timestamptz(6)
+  endsAt          DateTime? @map("ends_at") @db.Timestamptz(6)
+  reason          String?
+  changedByUserId String?   @map("changed_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  menuItem     MenuItem     @relation(fields: [menuItemId], references: [id])
+  variant      ItemVariant? @relation(fields: [variantId], references: [id])
+
+  @@index([locationId, menuItemId, startsAt])
+  @@index([organizationId])
+  @@map("item_availability")
+}
+
+model LocationItemPrice {
+  id                String    @id @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  locationId        String    @map("location_id") @db.Uuid
+  itemCatalogKey    String    @map("item_catalog_key") @db.Uuid
+  variantCatalogKey String?   @map("variant_catalog_key") @db.Uuid
+  pricePaise        BigInt    @map("price_paise")
+  startsAt          DateTime? @map("starts_at") @db.Timestamptz(6)
+  endsAt            DateTime? @map("ends_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+
+  @@index([locationId, itemCatalogKey])
+  @@index([organizationId])
+  @@map("location_item_prices")
+}
+
+model CatalogSession {
+  id             String    @id @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  locationId     String    @map("location_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+
+  @@index([organizationId, locationId])
+  @@map("catalog_sessions")
+}
+
+model Order {
+  id                 String    @id @db.Uuid
+  organizationId     String    @map("organization_id") @db.Uuid
+  restaurantId       String    @map("restaurant_id") @db.Uuid
+  locationId         String    @map("location_id") @db.Uuid
+  orderNumber        String?   @map("order_number")
+  channel            String
+  fulfillmentType    String?   @map("fulfillment_type")
+  status             String    @default("DRAFT")
+  deviceId           String?   @map("device_id") @db.Uuid
+  placedByUserId     String?   @map("placed_by_user_id") @db.Uuid
+  catalogSessionId   String?   @map("catalog_session_id") @db.Uuid
+  subtotalPaise      BigInt    @default(0) @map("subtotal_paise")
+  taxPaise           BigInt    @default(0) @map("tax_paise")
+  totalPaise         BigInt    @default(0) @map("total_paise")
+  pricedTotalPaise   BigInt    @default(0) @map("priced_total_paise")
+  version            Int       @default(1)
+  orderingSessionId  String    @map("ordering_session_id") @db.Uuid
+  correlationId      String?   @map("correlation_id")
+  notes              String?
+  expiresAt          DateTime? @map("expires_at") @db.Timestamptz(6)
+  placedAt           DateTime? @map("placed_at") @db.Timestamptz(6)
+  confirmedAt        DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  cancelledAt        DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization         @relation(fields: [organizationId], references: [id])
+  location     Location             @relation(fields: [locationId], references: [id])
+  items        OrderItem[]
+  statusHistory OrderStatusHistory[]
+  accessTokens OrderAccessToken[]
+  payments     Payment[]
+  refunds      Refund[]
+  tokens       Token[]
+  kitchenTasks KitchenTask[]
+  kitchenProvisioning KitchenProvisioning?
+  kitchenProvisioningFailure KitchenProvisioningFailure?
+
+  @@unique([locationId, orderNumber])
+  @@unique([id, organizationId])
+  @@index([locationId, status, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([orderingSessionId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                   String  @id @db.Uuid
+  organizationId       String  @map("organization_id") @db.Uuid
+  restaurantId         String  @map("restaurant_id") @db.Uuid
+  locationId           String  @map("location_id") @db.Uuid
+  orderId              String  @map("order_id") @db.Uuid
+  menuItemId           String  @map("menu_item_id") @db.Uuid
+  variantId            String? @map("variant_id") @db.Uuid
+  itemCatalogKey       String  @map("item_catalog_key") @db.Uuid
+  variantCatalogKey    String? @map("variant_catalog_key") @db.Uuid
+  nameSnapshot         String  @map("name_snapshot")
+  variantNameSnapshot  String? @map("variant_name_snapshot")
+  quantity             Int
+  unitPricePaise       BigInt  @map("unit_price_paise")
+  taxPaise             BigInt  @map("tax_paise")
+  lineTotalPaise       BigInt  @map("line_total_paise")
+  taxRateBpsSnapshot   Int     @default(0) @map("tax_rate_bps_snapshot")
+  taxInclusiveSnapshot Boolean @default(true) @map("tax_inclusive_snapshot")
+  taxCodeSnapshot      String? @map("tax_code_snapshot")
+
+  organization Organization        @relation(fields: [organizationId], references: [id])
+  location     Location            @relation(fields: [locationId], references: [id])
+  order        Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  modifiers    OrderItemModifier[]
+
+  @@unique([id, organizationId])
+  @@index([orderId])
+  @@index([organizationId])
+  @@map("order_items")
+}
+
+model OrderItemModifier {
+  id              String  @id @db.Uuid
+  organizationId  String  @map("organization_id") @db.Uuid
+  restaurantId    String  @map("restaurant_id") @db.Uuid
+  locationId      String  @map("location_id") @db.Uuid
+  orderItemId     String  @map("order_item_id") @db.Uuid
+  modifierId      String? @map("modifier_id") @db.Uuid
+  modifierCatalogKey String? @map("modifier_catalog_key") @db.Uuid
+  groupCatalogKey String? @map("group_catalog_key") @db.Uuid
+  nameSnapshot    String  @map("name_snapshot")
+  priceDeltaPaise BigInt  @map("price_delta_paise")
+  quantity        Int     @default(1)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  orderItem    OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([orderItemId])
+  @@index([organizationId])
+  @@map("order_item_modifiers")
+}
+
+model OrderStatusHistory {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  restaurantId   String   @map("restaurant_id") @db.Uuid
+  locationId     String   @map("location_id") @db.Uuid
+  orderId        String   @map("order_id") @db.Uuid
+  fromStatus     String?  @map("from_status")
+  toStatus       String   @map("to_status")
+  actorType      String   @map("actor_type")
+  actorId        String?  @map("actor_id") @db.Uuid
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@map("order_status_history")
+}
+
+model OrderAccessToken {
+  id                String    @id @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  restaurantId      String    @map("restaurant_id") @db.Uuid
+  locationId        String    @map("location_id") @db.Uuid
+  orderId           String    @map("order_id") @db.Uuid
+  tokenHash         String    @unique @map("token_hash")
+  orderingSessionId String    @map("ordering_session_id") @db.Uuid
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([expiresAt])
+  @@map("order_access_tokens")
+}
+
+model OrderNumberSequence {
+  locationId     String @map("location_id") @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  restaurantId   String @map("restaurant_id") @db.Uuid
+  periodKey      String @map("period_key")
+  lastValue      Int    @default(0) @map("last_value")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+
+  @@id([locationId, periodKey])
+  @@map("order_number_sequences")
+}
+
+model IdempotencyKey {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  restaurantId   String   @map("restaurant_id") @db.Uuid
+  locationId     String   @map("location_id") @db.Uuid
+  actorKey       String   @map("actor_key")
+  key            String
+  requestHash    String   @map("request_hash")
+  responseStatus Int      @map("response_status")
+  responseBody   Json     @map("response_body")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+
+  @@unique([locationId, actorKey, key])
+  @@index([organizationId])
+  @@map("idempotency_keys")
+}
+
+model Payment {
+  id                 String    @id @db.Uuid
+  organizationId     String    @map("organization_id") @db.Uuid
+  restaurantId       String    @map("restaurant_id") @db.Uuid
+  locationId         String    @map("location_id") @db.Uuid
+  orderId            String    @map("order_id") @db.Uuid
+  method             String
+  provider           String
+  status             String
+  amountPaise        BigInt    @map("amount_paise")
+  currency           String    @default("INR") @db.Char(3)
+  providerAccountId  String?   @map("provider_account_id") @db.Uuid
+  providerPaymentId  String?   @map("provider_payment_id")
+  providerOrderId    String?   @map("provider_order_id")
+  idempotencyKey     String    @unique @map("idempotency_key")
+  correlationId      String?   @map("correlation_id")
+  failureCode        String?   @map("failure_code")
+  failureMessage     String?   @map("failure_message")
+  capturedAmountPaise BigInt?  @map("captured_amount_paise")
+  actionPayload      Json?     @map("action_payload")
+  expiresAt          DateTime? @map("expires_at") @db.Timestamptz(6)
+  confirmedAt        DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  confirmedByUserId  String?   @map("confirmed_by_user_id") @db.Uuid
+  version            Int       @default(1)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization    Organization     @relation(fields: [organizationId], references: [id])
+  location        Location         @relation(fields: [locationId], references: [id])
+  order           Order            @relation(fields: [orderId], references: [id])
+  providerAccount ProviderAccount? @relation(fields: [providerAccountId], references: [id])
+  events          PaymentEvent[]
+  refunds         Refund[]
+
+  @@unique([id, organizationId])
+  @@index([orderId])
+  @@index([locationId, status, createdAt])
+  @@index([providerAccountId])
+  @@index([organizationId])
+  @@map("payments")
+}
+
+model PaymentEvent {
+  id              String   @id @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  paymentId       String   @map("payment_id") @db.Uuid
+  source          String
+  providerEventId String?  @map("provider_event_id")
+  type            String
+  payloadHash     String   @map("payload_hash")
+  rawSanitizedJson Json    @map("raw_sanitized_json")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  payment      Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@index([organizationId])
+  @@map("payment_events")
+}
+
+model InboxEvent {
+  id                String    @id @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  locationId        String?   @map("location_id") @db.Uuid
+  providerAccountId String    @map("provider_account_id") @db.Uuid
+  provider          String
+  providerEventId   String    @map("provider_event_id")
+  eventType         String    @map("event_type")
+  providerPaymentId String?   @map("provider_payment_id")
+  normalizedStatus  String?   @map("normalized_status")
+  payloadHash       String    @map("payload_hash")
+  receivedAt        DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt       DateTime? @map("processed_at") @db.Timestamptz(6)
+  processingError   String?   @map("processing_error")
+
+  organization    Organization    @relation(fields: [organizationId], references: [id])
+  location        Location?       @relation(fields: [locationId], references: [id])
+  providerAccount ProviderAccount @relation(fields: [providerAccountId], references: [id])
+
+  @@unique([providerAccountId, providerEventId])
+  @@index([organizationId])
+  @@index([providerAccountId])
+  @@map("inbox_events")
+}
+
+model Refund {
+  id                String   @id @db.Uuid
+  organizationId    String   @map("organization_id") @db.Uuid
+  restaurantId      String   @map("restaurant_id") @db.Uuid
+  locationId        String   @map("location_id") @db.Uuid
+  paymentId         String   @map("payment_id") @db.Uuid
+  orderId           String   @map("order_id") @db.Uuid
+  providerAccountId String?  @map("provider_account_id") @db.Uuid
+  provider          String
+  amountPaise       BigInt   @map("amount_paise")
+  status            String
+  providerRefundId  String?  @map("provider_refund_id")
+  reason            String
+  createdByUserId   String?  @map("created_by_user_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization    Organization     @relation(fields: [organizationId], references: [id])
+  location        Location         @relation(fields: [locationId], references: [id])
+  payment         Payment          @relation(fields: [paymentId], references: [id])
+  order           Order            @relation(fields: [orderId], references: [id])
+  providerAccount ProviderAccount? @relation(fields: [providerAccountId], references: [id])
+
+  @@index([orderId])
+  @@index([paymentId])
+  @@index([organizationId])
+  @@map("refunds")
+}
+
+model TokenSequence {
+  locationId     String   @map("location_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  restaurantId   String   @map("restaurant_id") @db.Uuid
+  periodKey      String   @map("period_key")
+  lastValue      Int      @default(0) @map("last_value")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+
+  @@id([locationId, periodKey])
+  @@map("token_sequences")
+}
+
+model Token {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  restaurantId   String   @map("restaurant_id") @db.Uuid
+  locationId     String   @map("location_id") @db.Uuid
+  orderId        String   @unique @map("order_id") @db.Uuid
+  tokenNumber    Int      @map("token_number")
+  periodKey      String   @map("period_key")
+  allocatedAt    DateTime @map("allocated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  order        Order        @relation(fields: [orderId], references: [id])
+
+  @@unique([locationId, periodKey, tokenNumber])
+  @@index([organizationId])
+  @@map("tokens")
+}
+
+model KitchenStation {
+  id                 String   @id @db.Uuid
+  organizationId     String   @map("organization_id") @db.Uuid
+  restaurantId       String   @map("restaurant_id") @db.Uuid
+  locationId         String   @map("location_id") @db.Uuid
+  code               String
+  name               String
+  displayOrder       Int      @default(0) @map("display_order")
+  isActive           Boolean  @default(true) @map("is_active")
+  isDefault          Boolean  @default(false) @map("is_default")
+  isRequiredForReady Boolean  @default(true) @map("is_required_for_ready")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  routes       KitchenRoutingRule[]
+  tasks        KitchenTask[]
+
+  @@unique([locationId, code])
+  @@unique([id, organizationId])
+  @@unique([id, locationId])
+  @@index([organizationId])
+  @@map("kitchen_stations")
+}
+
+model KitchenRoutingRule {
+  id               String   @id @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  restaurantId     String   @map("restaurant_id") @db.Uuid
+  locationId       String   @map("location_id") @db.Uuid
+  itemCatalogKey   String   @map("item_catalog_key") @db.Uuid
+  variantCatalogKey String? @map("variant_catalog_key") @db.Uuid
+  stationId        String   @map("station_id") @db.Uuid
+  required         Boolean  @default(true)
+  displayOrder     Int      @default(0) @map("display_order")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  location     Location      @relation(fields: [locationId], references: [id])
+  station      KitchenStation @relation(fields: [stationId], references: [id])
+
+  @@unique([id, organizationId])
+  @@index([locationId, itemCatalogKey])
+  @@index([organizationId])
+  @@map("kitchen_routing_rules")
+}
+
+model KitchenTask {
+  id                   String    @id @db.Uuid
+  organizationId       String    @map("organization_id") @db.Uuid
+  restaurantId         String    @map("restaurant_id") @db.Uuid
+  locationId           String    @map("location_id") @db.Uuid
+  orderId              String    @map("order_id") @db.Uuid
+  stationId            String    @map("station_id") @db.Uuid
+  status               String
+  required             Boolean
+  quantity             Int
+  itemNameSnapshot     String    @map("item_name_snapshot")
+  variantNameSnapshot  String?   @map("variant_name_snapshot")
+  modifierSummarySnapshot String? @map("modifier_summary_snapshot")
+  snapshotJson         Json      @map("snapshot_json")
+  tokenNumber          Int       @map("token_number")
+  version              Int       @default(1)
+  startedAt            DateTime? @map("started_at") @db.Timestamptz(6)
+  completedAt          DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  location     Location      @relation(fields: [locationId], references: [id])
+  order        Order         @relation(fields: [orderId], references: [id])
+  station      KitchenStation @relation(fields: [stationId], references: [id])
+
+  @@unique([orderId, stationId])
+  @@unique([id, organizationId])
+  @@index([locationId, stationId, status])
+  @@index([organizationId])
+  @@map("kitchen_tasks")
+}
+
+model KitchenProvisioning {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  restaurantId   String   @map("restaurant_id") @db.Uuid
+  locationId     String   @map("location_id") @db.Uuid
+  orderId        String   @map("order_id") @db.Uuid
+  taskCount      Int      @map("task_count")
+  requiredCount  Int      @map("required_count")
+  provisionedAt  DateTime @map("provisioned_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  order        Order        @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId])
+  @@unique([orderId, organizationId])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("kitchen_provisionings")
+}
+
+model KitchenProvisioningFailure {
+  id            String   @id @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  restaurantId  String   @map("restaurant_id") @db.Uuid
+  locationId    String   @map("location_id") @db.Uuid
+  orderId       String   @map("order_id") @db.Uuid
+  attemptCount  Int      @map("attempt_count")
+  lastAttemptAt DateTime @map("last_attempt_at") @db.Timestamptz(6)
+  nextRetryAt   DateTime @map("next_retry_at") @db.Timestamptz(6)
+  lastErrorCode String   @map("last_error_code")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  order        Order        @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId])
+  @@unique([orderId, organizationId])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([nextRetryAt])
+  @@map("kitchen_provisioning_failures")
+}
+
+model DeviceWsTicket {
+  id             String    @id @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  locationId     String    @map("location_id") @db.Uuid
+  deviceId       String    @map("device_id") @db.Uuid
+  deviceType     String    @map("device_type")
+  purpose        String
+  stationId      String?   @map("station_id") @db.Uuid
+  ticketHash     String    @unique @map("ticket_hash")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt     DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  device       Device       @relation(fields: [deviceId], references: [id])
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([expiresAt])
+  @@map("device_ws_tickets")
+}
+
+/// Durable mock-PSP ledger. Not tenant-owned application state; no RLS.
+/// Phase 7 replaces adapter queries with a real provider API.
+model MockPaymentProviderState {
+  id                 String   @id @db.Uuid
+  providerAccountId  String   @map("provider_account_id") @db.Uuid
+  providerPaymentId  String   @map("provider_payment_id")
+  status             String
+  amountPaise        BigInt   @map("amount_paise")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  providerAccount ProviderAccount @relation(fields: [providerAccountId], references: [id])
+
+  @@unique([providerAccountId, providerPaymentId])
+  @@map("mock_payment_provider_state")
+}

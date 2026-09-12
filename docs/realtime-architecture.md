@@ -13,7 +13,7 @@ If a message is dropped, a client must still become correct by refetching. If th
 
 - Fastify + `@fastify/websocket` (or equivalent) on the same API origin.
 - One connection per device/app.
-- Auth on upgrade: device credential or staff JWT, same as HTTP.
+- Auth on upgrade: **staff cookie** (Origin allowlist) or a **short-lived device WebSocket ticket** issued over HMAC HTTP (`POST /devices/me/ws-ticket`). Device HMAC signatures must **not** appear in the WS query string. WS upgrade is GET with an empty body.
 - Tenant and location bound from auth. Client cannot subscribe to another location's topic.
 
 No Redis adapter in V1. One API instance is the assumption (see [deployment-architecture.md](./deployment-architecture.md)). When a second API instance is added, introduce a pub/sub (Redis) **behind** the same gateway interface — domain modules still only emit events.
@@ -75,7 +75,18 @@ If publish fails, drop (log). Clients recover via snapshot. Do not block the out
 
 Alternatively, dispatcher marks outbox processed after **handlers that must be durable** (none of the WS sends). Realtime is a handler that swallows errors.
 
-Outbox must **not** insert kitchen tasks. Kiosk/mobile sockets for a customer order require the `orderAccessToken` (or staff/device auth for cashier/KDS/TV).
+The outbox **row** must not itself insert kitchen tasks. The kitchen `OrderConfirmed` **handler** calls `KitchenProvisioningService` (see [ADR 0018](./adr/0018-kitchen-provisioning-downstream.md)). Kiosk/mobile sockets for a customer order require the `orderAccessToken` (or staff cookie / device WS ticket for cashier/KDS/TV).
+
+### V1 realtime limitation (accepted)
+
+The in-process hub lives in the **API** process. Worker provisioning may not immediately fan out through that hub. This is accepted because:
+
+- kitchen/token state is durable in PostgreSQL
+- KDS does an authoritative GET
+- KDS polls/refetches
+- reconnect resync exists
+
+Do **not** add Kafka, Redis, or NATS in V1. Do **not** move kitchen task creation back into `PaymentFinalizationService` merely to get a realtime push.
 
 ## 7. What realtime must not do
 
@@ -86,7 +97,7 @@ Outbox must **not** insert kitchen tasks. Kiosk/mobile sockets for a customer or
 
 ## 8. Voice announcement
 
-Token display client, if `voiceAnnouncementEnabled`, speaks locally (Web Speech API or recorded audio). Server sends `OrderReady { tokenNumber }`. No extra domain module.
+Token display speaks locally only when **server** `voiceAnnouncementEnabled` AND the local operator toggle are both true. The token-display GET exposes that single safe flag — not the full location settings object. Hydrate/reconnect must not re-announce already-seen READY tokens.
 
 ## 9. Scale later
 

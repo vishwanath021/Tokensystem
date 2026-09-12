@@ -33,7 +33,7 @@ Related: [ADR 0003](./adr/0003-prisma-postgresql.md), [ADR 0006](./adr/0006-mone
 ### Prisma notes
 
 - Use `BigInt` for paise. Serialize to string on JSON boundaries if needed.
-- Use Prisma interactive transactions for confirm-payment + token + kitchen tasks + outbox.
+- Use Prisma interactive transactions for confirm-payment + token + `OrderConfirmed` outbox. **Superseded by Phase 4/5:** kitchen tasks are inserted later by `KitchenProvisioningService`, not in the finalize transaction. See [ADR 0018](./adr/0018-kitchen-provisioning-downstream.md).
 - Enable `referentialIntegrity`. Always add `organization_id` to `WHERE` **and** set RLS (`SET LOCAL app.organization_id`). Do not rely on Prisma alone.
 
 ## 2. Entity list (adopted)

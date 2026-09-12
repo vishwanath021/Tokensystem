@@ -163,7 +163,7 @@ Token is **not** the order primary key. Allocation happens only when payment is 
 | Aggregate | Root | Invariants |
 |---|---|---|
 | Kitchen station | `kitchen_station` | Unique code per location |
-| Kitchen task | `kitchen_task` | Belongs to one order and one station; created **only** from finalize via `Kitchen.createRequiredTasks` |
+| Kitchen task | `kitchen_task` | Belongs to one order and one station; created **only** by `KitchenProvisioningService` downstream of `OrderConfirmed`. **Superseded by Phase 4/5:** not created inside finalize. |
 
 Order readiness is a **projection** of task states. `READY` requires `count(required) >= 1` and all required fulfilled. `CANCELLED` ≠ `COMPLETED`.
 
@@ -239,7 +239,7 @@ Canonical event names (payloads always include `organizationId`, `locationId`, `
 | `PaymentInitiated` | Provider session or cash pending created |
 | `PaymentConfirmed` | Server accepted success (webhook or cashier) |
 | `PaymentFailed` | Provider or expiry said no |
-| `OrderConfirmed` | Paid + token allocated + kitchen tasks created |
+| `OrderConfirmed` | Paid + token allocated. Kitchen tasks are provisioned **downstream** of this durable event. |
 | `TokenAllocated` | Token number assigned |
 | `KitchenTasksCreated` | Tasks materialized |
 | `OrderAccepted` | First kitchen accept (or explicit) |

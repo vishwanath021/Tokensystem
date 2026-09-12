@@ -185,8 +185,8 @@ sequenceDiagram
   F->>DB: Payment.markSucceeded
   F->>DB: Order.confirm / reopen if expired
   F->>DB: Token.allocate
-  F->>DB: Kitchen.createRequiredTasks
-  F->>DB: PrintJob.enqueue
+  F->>DB: Outbox.append OrderConfirmed
+  Note over F,DB: Superseded by Phase 4/5: no kitchen tasks / print jobs in finalize
   F->>DB: Audit + Outbox.append
   F->>DB: COMMIT
   F-->>W: finalized
@@ -244,7 +244,7 @@ If `normalized.status` is `FAILED` or `CANCELLED` (not a capture): same inbox + 
 | Scenario | Response |
 |---|---|
 | Duplicate **while first attempt is processing** | Second request **blocks** on inbox unique or payment/order row lock, then sees finalized state → 200. If first **rolls back**, second proceeds and finalizes. |
-| Duplicate **after successful finalize** | Unique inbox **or** already CONFIRMED → 200, no second token/tasks/prints. |
+| Duplicate **after successful finalize** | Unique inbox **or** already CONFIRMED → 200, no second token. Kitchen provision remains idempotent. |
 | Duplicate **after previous transaction rolled back** | Inbox row gone (it lived in the rolled-back txn) → process fully again. |
 | **Crash before commit** | Provider retries (no 200). Inbox not visible. Full retry. |
 | **Crash after commit, before HTTP 200** | Provider retries. Duplicate path → 200. Outbox/print unique keys hold. |
@@ -275,7 +275,7 @@ Caller has already authenticated (webhook signature, poller system, or cashier p
 
 | Order status | Payment observation | Result |
 |---|---|---|
-| `AWAITING_PAYMENT` | Verified capture, amounts match | Mark winning `SUCCEEDED`; confirm order; token; required kitchen tasks; print jobs; outbox; audit `PAYMENT_FINALIZED`. |
+| `AWAITING_PAYMENT` | Verified capture, amounts match | Mark winning `SUCCEEDED`; confirm order; token; durable `OrderConfirmed`; audit `PAYMENT_FINALIZED`. **Superseded by Phase 4/5:** no kitchen tasks or print jobs in this transaction. |
 | `EXPIRED` | Verified capture; order **never** confirmed | **Reopen** to `CONFIRMED`; same fulfillment; audit `UNEXPIRE_ON_CAPTURE`. |
 | `CANCELLED` (unpaid timeout / customer abandon, never confirmed) | Verified capture | **Reopen** to `CONFIRMED`; same fulfillment; audit `UNCANCEL_ON_CAPTURE`. |
 | `CONFIRMED` or later (`ACCEPTED`…`COMPLETED`) | Duplicate callback / poll | No-op fulfillment. 200. If this capture is a **different** `provider_payment_id` than the winner → `SUCCEEDED_DUPLICATE` + `DOUBLE_CAPTURE_DETECTED` (see §11). |
@@ -349,7 +349,7 @@ If the provider reports a capture whose `provider_payment_id` is **not** the win
 1. Insert/update that row as `SUCCEEDED_DUPLICATE` (or insert a new row in that status).
 2. Emit outbox `DoubleCaptureDetected`.
 3. Open ops visibility: `DOUBLE_CAPTURE_DETECTED` (metric + cashier/admin queue).
-4. Do **not** allocate a second token or create more kitchen tasks.
+4. Do **not** allocate a second token. Kitchen provisioning is idempotent and must not create duplicate tasks.
 5. Require refund via Payment port (`refundPayment`) or recorded manual refund.
 
 Never ignore money.

@@ -81,9 +81,11 @@ headers:
   X-Device-Sign: <hex or base64>
 ```
 
-`bodyHash` = SHA-256 of the raw body (empty string if no body).
+`bodyHash` = SHA-256 of the raw body (empty string if no body). Kitchen/device JSON mutations use the same `request.rawBody` as order/payment routes. A WebSocket upgrade is GET with an empty body.
 
-**Verification:** load device → reject if `REVOKED` → decrypt `credential_key_ciphertext` with KEK `credential_key_version` → recompute HMAC → **timing-safe** compare. Plaintext key lives only in memory for that verify; **never log it**.
+Browser WebSockets cannot set HMAC headers. **Do not** put `x-device-id` / timestamp / signature in the WS query string. The device obtains a short-lived, hashed-at-rest, one-time ticket via `POST /devices/me/ws-ticket` using normal HMAC headers, then connects with only `ticket` + `locationId`. Ticket purpose (`KITCHEN_WS` vs `TOKEN_DISPLAY_WS`) and station/location are bound server-side. Staff cookie WS remains Origin-checked.
+
+**Verification:** load device → reject if `REVOKED` → decrypt `credential_key_ciphertext` with KEK `credential_key_version` → recompute HMAC → **timing-safe** compare. Plaintext key lives only in memory for that verify; **never log it**. Never log WS ticket plaintext.
 
 | Rule | Value |
 |---|---|

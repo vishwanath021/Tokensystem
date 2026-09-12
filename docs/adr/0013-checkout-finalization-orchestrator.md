@@ -19,4 +19,6 @@ Modules expose commands; they do not import each other for this flow.
 
 ## Consequences
 
-Webhook, reconciliation, and cash confirm all enter the same finalize function. Kitchen tasks are created there only.
+Webhook, reconciliation, and cash confirm all enter the same finalize function.
+
+**Superseded by Phase 4/5 implementation decision / [ADR 0018](./0018-kitchen-provisioning-downstream.md):** kitchen tasks are **not** created inside `finalizeCapturedPayment`. Finalize writes durable `OrderConfirmed`; `KitchenProvisioningService` provisions independently.

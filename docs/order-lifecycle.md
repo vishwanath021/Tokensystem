@@ -6,7 +6,7 @@ Related: [payment-architecture.md](./payment-architecture.md), [token-design.md]
 Order status is a **formal state machine**. Payment status is a **separate** machine. Kitchen task status is a third.
 
 **Authoritative paid-order writer:** `PaymentFinalizationService.finalizeCapturedPayment(paymentId)`.  
-Ordering does not mark payments succeeded. Payment does not confirm orders. Kitchen does not create tasks except when called from that service.
+Ordering does not mark payments succeeded. Payment does not confirm orders. **Superseded by Phase 4/5 / [ADR 0018](./adr/0018-kitchen-provisioning-downstream.md):** Kitchen does not create tasks inside `finalizeCapturedPayment`. `KitchenProvisioningService` consumes durable `OrderConfirmed`.
 
 ## 1. Order statuses
 
@@ -14,11 +14,11 @@ Ordering does not mark payments succeeded. Payment does not confirm orders. Kitc
 |---|---|---|
 | `DRAFT` | Server-side cart. No payment, no token. | Cart |
 | `AWAITING_PAYMENT` | Placement accepted. Waiting for UPI or cash. | Pay screen / “go to counter” |
-| `CONFIRMED` | Payment accepted, token allocated, required kitchen tasks created. | Token screen |
-| `ACCEPTED` | Kitchen has acknowledged at least one required task (or auto-accept). | Optional |
-| `PREPARING` | At least one station is preparing. | Optional |
-| `PARTIALLY_READY` | Some but not all required stations fulfilled. | Optional |
-| `READY` | All required stations fulfilled. `required_task_count >= 1`. | Token display |
+| `CONFIRMED` | Payment accepted, token allocated. Kitchen tasks are provisioned downstream and may still be pending. | Token screen |
+| `PREPARING` | At least one required kitchen task started or completed. | Optional |
+| `READY` | All required kitchen tasks `COMPLETED` and `required_task_count >= 1`. | Token display |
+
+Phase 0 also listed `ACCEPTED` and `PARTIALLY_READY` as order statuses. **Superseded by Phase 5:** V1 fulfillment is `CONFIRMED` → `PREPARING` → `READY` only.
 | `COMPLETED` | Handed over / closed. | Done |
 | `CANCELLED` | Terminal unless a **late captured payment** reopens a never-confirmed order. | Cancelled |
 | `EXPIRED` | Unpaid timeout. Reopenable by `finalizeCapturedPayment` if never confirmed. | Gone |
@@ -128,7 +128,7 @@ In **one** transaction (also used by cashier `confirmCash`):
 7. `Payment.markSucceeded` on the **winning** row (or `SUCCEEDED_DUPLICATE` on extras).
 8. If first-time confirm: set order `CONFIRMED`, `confirmed_at`, increment `version`.
 9. `Token.allocate` — unique `order_id` makes this idempotent.
-10. `Kitchen.createRequiredTasks` — unique `(order_id, kitchen_station_id)`. If routing empty, create `MAIN`. If still zero required tasks → **fail the transaction**.
+10. **Superseded by Phase 4/5:** do **not** create kitchen tasks here. Write durable `OrderConfirmed`. `KitchenProvisioningService` creates tasks later (unique `(order_id, station_id)`). Zero required tasks fails **provisioning only**.
 11. `PrintJob.enqueue` with stable keys `receipt:{orderId}`, `kot:{orderId}:{stationId}`.
 12. `Outbox.append` (`PaymentConfirmed`, `TokenAllocated`, `OrderConfirmed`, `KitchenTasksCreated` **notify-only**, `PrintRequested` wake-only, optional `NotificationRequested`).
 13. `Audit.append` (`PAYMENT_FINALIZED`, plus `UNEXPIRE_ON_CAPTURE` / `UNCANCEL_ON_CAPTURE` / `CASH_CONFIRM` as applicable).
