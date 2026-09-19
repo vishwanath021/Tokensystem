@@ -15,7 +15,14 @@ export async function getTokenDisplay(
   if (!location) throw Errors.notFound();
 
   const preparing = await tx.order.findMany({
-    where: { organizationId: input.organizationId, locationId: input.locationId, status: "PREPARING" },
+    where: {
+      organizationId: input.organizationId,
+      locationId: input.locationId,
+      OR: [
+        { status: "PREPARING" },
+        { status: "CONFIRMED", kitchenTasks: { some: { status: "IN_PROGRESS" } } },
+      ],
+    },
     include: { tokens: true },
     orderBy: { confirmedAt: "asc" },
     take: 50,
